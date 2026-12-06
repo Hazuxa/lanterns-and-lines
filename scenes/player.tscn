@@ -366,10 +366,11 @@ z_index = 1
 script = ExtResource("2_fulsm")
 
 [node name="PlayerShadow" type="Sprite2D" parent="." unique_id=38738093 node_paths=PackedStringArray("parts")]
-position = Vector2(0, -2)
 offset = Vector2(0, -9)
 script = ExtResource("2_a8ls1")
 parts = [NodePath("../AnimatedSprite2D"), NodePath("../RodBack"), NodePath("../RodHeld")]
+nudge = null
+preview_lean = null
 
 [node name="LineShadow" type="Sprite2D" parent="." unique_id=71629379 node_paths=PackedStringArray("fishing_line", "body_shadow")]
 position = Vector2(1, 0)

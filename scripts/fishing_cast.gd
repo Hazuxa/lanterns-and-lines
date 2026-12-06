@@ -20,6 +20,7 @@ enum { IDLE, CHARGING, FLYING, OUT, REELING }
 @export var spring_damp := 9.0          # lower = more wobble / overshoot
 @export_group("Look")
 @export var line_color := Color("c6d2e6")
+@export var slack := 2.5          # how much the cast line droops (1 = tight and straight)
 @export var bar_offset := Vector2(0, -27)
 
 var state := IDLE
@@ -194,6 +195,7 @@ func _process(delta: float) -> void:
 			var n: Node2D = _pieces[k]
 			if is_instance_valid(n) and n.is_inside_tree():
 				n.global_position = player.global_position.lerp(g_end, (k + 0.5) / PIECES)
+				n.modulate = _shade_at(n.global_position)      # <- add this
 				n.queue_redraw()
 		_pieces_shown = line_out
 
@@ -237,20 +239,13 @@ func _draw_piece(k: int) -> void:
 		else:
 			b.y -= roundf(absf(sin(since * 14.0)) * 3.0 * exp(-since * 6.0))
 
-	# this piece's part of the line
-	var sag := 2.0
-	if state == OUT:
-		sag = 9.0
-	elif state == REELING:
-		sag = 1.0
 	var steps := 16
 	var i0 := int(float(k) / PIECES * steps)
 	var i1 := int(float(k + 1) / PIECES * steps)
-	var prev := tip.lerp(b, float(i0) / steps) + Vector2(0, sin(float(i0) / steps * PI) * sag)
+	var prev := _line_point(float(i0) / steps, tip, b)
 	for i in range(i0 + 1, i1 + 1):
 		var t := float(i) / steps
-		var p := tip.lerp(b, t)
-		p.y += sin(t * PI) * sag
+		var p := _line_point(t, tip, b)
 		w.draw_line(prev, p, Color(line_color, 0.9), 1.0)
 		prev = p
 
@@ -334,3 +329,39 @@ func _exit_tree() -> void:
 	for n in _pieces:
 		if is_instance_valid(n):
 			n.queue_free()
+## the colour to tint something at `point` with: white = sunny, darker = in a tree's shadow
+
+func _shade_at(point: Vector2) -> Color:
+	var layer: Node = player.shadow_layer
+	if layer == null:
+		return Color.WHITE
+	for s in get_tree().get_nodes_in_group("tree_shadows"):
+		if s.covers(point):
+			return Color.WHITE.lerp(layer.shadow_color, layer.self_modulate.a)
+	return Color.WHITE
+## The cast line for the shadow: a list of [point in the air, its spot on the ground].
+
+func shadow_points(start_ground: Vector2) -> Array:
+	var out := []
+	if state == IDLE or state == CHARGING:
+		return out
+	var tip: Vector2 = player.line.anchor
+	var g_end := _ground_spot()
+	var steps := 16
+	for i in steps + 1:
+		var t := float(i) / steps
+		var air := _line_point(t, tip, _bobber)   # same curve the line is drawn with
+		var ground := Vector2(air.x, lerpf(start_ground.y, g_end.y, t))   # the ground STRAIGHT BELOW this bit of line
+		out.append([air, ground])
+	return out
+
+## One point on the cast line. t: 0 = rod tip, 1 = bobber.
+## The line droops from the tip and lies flat on the water near the bobber.
+func _line_point(t: float, tip: Vector2, b: Vector2) -> Vector2:
+	var k := 1.15                         # flying / reeling: almost tight
+	if state == OUT:
+		k = slack                         # resting in the water: loose and droopy
+	var h := maxf(player.global_position.y - player.line.anchor.y, 0.0)   # how high the rod tip is
+	var u := 1.0 - t
+	var droop := h * (u - pow(u, k))      # how far below the straight line this point hangs
+	return tip.lerp(b, t) + Vector2(0, droop)

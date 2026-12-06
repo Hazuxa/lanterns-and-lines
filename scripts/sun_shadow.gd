@@ -6,10 +6,12 @@ extends Sprite2D
 
 @export var source: Node2D                 # the Sprite2D / AnimatedSprite2D this is the shadow of
 @export var auto_bottom := false           # true = glue to the lowest visible pixel instead of the red cross
+@export var shades_player := false        # tick this on TREE shadows only
 @export_group("Round shadow")
 @export var circle_scale := 0.8            # round shadow width = object width x this
 @export var circle_squash := 0.35          # height of the oval compared to its width
 @export var circle_width := 0.0            # set > 0 to choose the width yourself (pixels)
+
 
 var host: Node2D = null
 var layer: Node = null
@@ -100,10 +102,28 @@ func _ready() -> void:
 	if layer:
 		reparent(layer, false)
 		layer.add_child(_blob)
+		if shades_player:
+			add_to_group("tree_shadows")
 	else:
 		_blob.free()
 		_blob = null
 
+
+
+func covers(point: Vector2) -> bool:
+	if not visible:
+		return false
+	# 1) the long shadow (morning / evening / night)
+	if modulate.a > 0.05:                      # skip when it's faded out
+		var local := to_local(point)           # undoes the skew/stretch for you
+		if is_pixel_opaque(local):
+			return true
+	# 2) the round shadow (around noon / midnight)
+	if is_instance_valid(_blob) and _blob.visible and _blob.scale.x > 0.01:
+		var d := (point - _blob.global_position) / (_blob.scale * 32.0)
+		if d.length() < 0.7:                   # 0.7 = ignore the very soft edge
+			return true
+	return false
 
 ## The visible (non-transparent) part of the source picture, in the host's space.
 func _used_rect() -> Rect2:

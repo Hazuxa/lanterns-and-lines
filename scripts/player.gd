@@ -5,7 +5,24 @@ const IDLE_DELAY := 5.0
 const SPECIAL_IDLES := ["blink", "look_around", "yawn", "sweat"]
 const SINK_DEPTH := 6.0        # how many pixels he sinks in water
 const WATER_SLOW := 0.6        # walking speed in water (0.6 = 60%)
-const SINK_SHADER := "shader_type canvas_item; uniform float water_y = 1000000.0; varying float wy; void vertex() { wy = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).y; } void fragment() { if (wy > water_y) { discard; } }"
+const BODY_SHADER := """
+shader_type canvas_item;
+uniform float water_y = 1000000.0;
+uniform float head_y = 0.0;          // world y of the top of his head
+uniform float feet_y = 1.0;          // world y of his feet
+uniform float shade_head = 0.0;      // 0 = sunny, 1 = full shade
+uniform float shade_feet = 0.0;
+uniform vec4 shade_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float shade_strength = 0.32;
+varying float wy;
+void vertex() { wy = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).y; }
+void fragment() {
+	if (wy > water_y) { discard; }
+	float t = clamp((wy - head_y) / (feet_y - head_y), 0.0, 1.0);   // 0 at head, 1 at feet
+	float s = mix(shade_head, shade_feet, t);
+	COLOR.rgb = mix(COLOR.rgb, shade_color.rgb, s * shade_strength);
+}
+"""
 # frames where the body dips 1px, so the HELD rod dips with him
 const BOB_FRAMES := {
 	"idle": [1],
@@ -52,6 +69,14 @@ var sink := 0.0
 var grass_push := Vector2.ZERO       # NEW
 var grass_push_vel := Vector2.ZERO   # NEW
 
+signal shadow_changed(hidden: bool)
+var in_shadow := false
+
+const HEAD_HEIGHT := 18.0     # how tall he is in pixels (feet -> top of hat)
+const SHADE_SPEED := 10.0     # how fast the shade fades in/out
+var shade_head := 0.0
+var shade_feet := 0.0
+var shadow_layer: Node = null
 
 func _ready() -> void:
 	rod_back_base = rod_back.position   # remember where you placed them in the editor
@@ -63,12 +88,13 @@ func _ready() -> void:
 	line.snap_to(line.anchor)
 	ground = get_tree().current_scene.get_node_or_null("Ground") as TileMapLayer
 	var sh := Shader.new()
-	sh.code = SINK_SHADER
+	sh.code = BODY_SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	sprite.material = mat
 	rod_held.material = mat      # the rods get cut at the water line too
 	rod_back.material = mat
+	line.material = mat
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -89,6 +115,9 @@ func _physics_process(delta: float) -> void:
 	in_water = _is_water()
 	velocity = dir * SPEED * (WATER_SLOW if in_water else 1.0)
 	move_and_slide()
+	
+
+
 
 	_update_grass_push(delta)   # NEW
 
@@ -109,8 +138,46 @@ func _physics_process(delta: float) -> void:
 	water_fx.moving = dir != Vector2.ZERO
 	water_fx.move_dir = dir
 
+	(sprite.material as ShaderMaterial).set_shader_parameter("water_y", water_y)
+	_update_sun_shade(delta)          # <- add this
+
 	_sync_rod(delta)
 
+func _update_sun_shade(delta: float) -> void:
+	if shadow_layer == null:
+		shadow_layer = get_tree().get_first_node_in_group("shadow_layer")
+		if shadow_layer == null:
+			return
+	var feet := global_position
+	# same lean the tree shadows use (it shrinks to nothing around noon)
+	var lean: Vector2 = shadow_layer.shadow_vec * (1.0 - shadow_layer.circle_amount)
+	var head_ground := feet + lean * HEAD_HEIGHT   # where the sun ray through his head hits the ground
+
+	var feet_hit := 0.0
+	var head_hit := 0.0
+	for s in get_tree().get_nodes_in_group("tree_shadows"):
+		if s.covers(feet):
+			feet_hit = 1.0
+		if s.covers(head_ground):
+			head_hit = 1.0
+
+	var k := 1.0 - exp(-SHADE_SPEED * delta)       # smooth fade, same style as your other code
+	shade_feet = lerpf(shade_feet, feet_hit, k)
+	shade_head = lerpf(shade_head, head_hit, k)
+
+	var mat := sprite.material as ShaderMaterial
+	mat.set_shader_parameter("feet_y", feet.y)
+	mat.set_shader_parameter("head_y", feet.y - HEAD_HEIGHT)
+	mat.set_shader_parameter("shade_feet", shade_feet)
+	mat.set_shader_parameter("shade_head", shade_head)
+	mat.set_shader_parameter("shade_color", shadow_layer.shadow_color)
+	mat.set_shader_parameter("shade_strength", shadow_layer.self_modulate.a)
+
+	# hiding = fully in the shade (head AND feet)
+	var now := shade_feet > 0.5 and shade_head > 0.5
+	if now != in_shadow:
+		in_shadow = now
+		shadow_changed.emit(in_shadow)
 
 # NEW: tells the grass shader where he is and how he's moving (springy, so grass sways back)
 func _update_grass_push(delta: float) -> void:

@@ -29,6 +29,7 @@ script = ExtResource("1_viusy")
 position = Vector2(0, -2)
 script = ExtResource("1_vplca")
 source = NodePath("../Sprite")
+shades_player = true
 
 [node name="GrassTuftTiny2" type="Sprite2D" parent="." unique_id=1510314314]
 z_index = -1

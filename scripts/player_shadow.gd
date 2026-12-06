@@ -7,6 +7,9 @@ extends Sprite2D
 @export var parts: Array[Node2D] = []        # AnimatedSprite2D, RodBack, RodHeld
 @export var circle_width := 10.0             # round shadow under him around noon / midnight
 @export var circle_height := 4.0
+@export var nudge := Vector2.ZERO                  # extra move for the shadow (works while the game runs)
+@export var preview_lean := Vector2(0.6, 0.4)      # how the editor preview leans (only for looking)
+
 
 var host: Node2D = null
 var layer: Node = null
@@ -103,7 +106,7 @@ func _process(_delta: float) -> void:
 		return
 	_build_silhouette()
 
-	var ground := host.global_position + _anchor
+	var ground := host.global_position + _anchor + nudge
 	var circle := 0.0
 	if layer:
 		var c: Color = layer.shadow_color
@@ -121,9 +124,23 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if Engine.is_editor_hint():
-		draw_line(Vector2(-4, 0), Vector2(4, 0), Color.RED, 1.0)
-		draw_line(Vector2(0, -4), Vector2(0, 4), Color.RED, 1.0)
+	if not Engine.is_editor_hint():
+		return
+	# preview of the body's shadow, hinged at the red cross
+	if parts.size() > 0 and parts[0] is AnimatedSprite2D:
+		var body := parts[0] as AnimatedSprite2D
+		if body.sprite_frames:
+			var tex := body.sprite_frames.get_frame_texture(body.animation, body.frame)
+			if tex:
+				var size := tex.get_size()
+				# where the body picture is, measured from the red cross
+				var top_left := body.position + body.offset - size / 2.0 - position + nudge
+				draw_set_transform_matrix(Transform2D(Vector2(1, 0), preview_lean, Vector2.ZERO))
+				draw_texture(tex, top_left, Color(0, 0, 0, 0.35))
+				draw_set_transform_matrix(Transform2D.IDENTITY)
+	# the red cross (where the shadow starts)
+	draw_line(Vector2(-4, 0), Vector2(4, 0), Color.RED, 1.0)
+	draw_line(Vector2(0, -4), Vector2(0, 4), Color.RED, 1.0)
 
 
 func _part(n: Node2D) -> Dictionary:

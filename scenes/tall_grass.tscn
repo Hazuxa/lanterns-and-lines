@@ -155,6 +155,7 @@ script = ExtResource("1_r1hy0")
 position = Vector2(0, 1)
 script = ExtResource("2_0t1lf")
 source = NodePath("../AnimatedSprite2D")
+shades_player = true
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=2003574840]
 position = Vector2(0, -3)
